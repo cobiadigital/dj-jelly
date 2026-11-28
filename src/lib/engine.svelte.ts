@@ -236,19 +236,19 @@ function schedule(p: Placed, buf: AudioBuffer) {
 
   const nextCurve = items[p.index + 1]?.clip.curve ?? 'linear';
   const g = fade.gain;
-  const inEnd = p.fadeIn;
-  const outStart = p.len - p.fadeOut;
+  const inEnd = p.gainIn;
+  const outStart = p.len - p.gainOut;
   const valueAt = (u: number) => {
     let v = 1;
     if (inEnd > 0 && u < inEnd) v *= shape(p.clip.curve, u / inEnd);
-    if (p.fadeOut > 0 && u > outStart) v *= shape(nextCurve, 1 - (u - outStart) / p.fadeOut);
+    if (p.gainOut > 0 && u > outStart) v *= shape(nextCurve, 1 - (u - outStart) / p.gainOut);
     return v;
   };
   // Curves can't share a start time with another automation event, hence the small gaps.
   const eps = 0.002;
   if (offset < inEnd) ramp(g, valueAt, offset, Math.min(inEnd, outStart), when - offset);
   else g.setValueAtTime(valueAt(offset), when);
-  if (p.fadeOut > 0) ramp(g, valueAt, Math.max(outStart, offset, inEnd) + eps, p.len, when - offset);
+  if (p.gainOut > 0) ramp(g, valueAt, Math.max(outStart, offset, inEnd) + eps, p.len, when - offset);
   src.start(when, offset, remaining);
   playing.set(p.index, { src, nodes: [src, fade, trim] });
 }
