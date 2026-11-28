@@ -8,7 +8,7 @@
   import { href } from '../lib/router.svelte';
   import type { FadeCurve } from '../lib/types';
   import Icon from '../components/Icon.svelte';
-  import MixView from '../components/MixView.svelte';
+  import MixView, { type DragTarget } from '../components/MixView.svelte';
 
   /** Edits the transition into clip `clipId` (song B) from the clip before it (song A). */
   let { setId, clipId }: { setId: string; clipId: string } = $props();
@@ -71,6 +71,7 @@
     return vb ? vb.time - b.start : null;
   });
   const aNow = $derived(transport.voices.find((v) => v.clipId === a?.id)?.time ?? null);
+  const bNow = $derived(transport.voices.find((v) => v.clipId === b?.id)?.time ?? null);
 
   // ---------- editing ----------
 
@@ -94,12 +95,26 @@
     if (aNow != null) setAEnd(aNow + fade);
   }
 
-  let orig = { aEnd: 0, bStart: 0 };
-  function onDrag(lane: 'a' | 'b', phase: 'start' | 'move', d: number) {
+  let orig = { aEnd: 0, bStart: 0, fade: 0 };
+  function onDrag(target: DragTarget, phase: 'start' | 'move', d: number) {
     if (!a || !b) return;
-    if (phase === 'start') orig = { aEnd: a.end, bStart: b.start };
-    else if (lane === 'a') setAEnd(orig.aEnd + d);
-    else setBStart(orig.bStart + d);
+    if (phase === 'start') orig = { aEnd: a.end, bStart: b.start, fade };
+    else if (target === 'a') setAEnd(orig.aEnd + d);
+    else if (target === 'b') setBStart(orig.bStart + d);
+    else setFade(orig.fade - d);
+  }
+
+  /** Mix length from the fade handle. Whole beats of A keep the two songs' beats lined up. */
+  function setFade(len: number) {
+    if (!b) return;
+    if (beatA) len = orig.fade + Math.round((len - orig.fade) / beatA) * beatA;
+    b.fadeIn = Math.max(0, len);
+    save();
+  }
+
+  /** While song B plays: make B start from what you're hearing now. */
+  function startBHere() {
+    if (bNow != null) setBStart(bNow);
   }
 
   function setFadeBeats(n: number) {
@@ -165,7 +180,7 @@
     </div>
 
     <MixView a={ana} b={anb} aEnd={a.end} bStart={b.start} {fade} curveIn={b.curve} curveOut={b.curve} playhead={mixTime} {lead} height={220} ondrag={onDrag} />
-    <p class="muted hint">Drag either song sideways to line up the beat ticks. Edits are heard on the next play.</p>
+    <p class="muted hint">Drag either song sideways to line up the beat ticks. Drag the purple handle to change when B comes in. Edits are heard on the next play.</p>
 
     <section class="card listen">
       <div class="row wrap">
@@ -198,9 +213,11 @@
       <div class="row"><span class="tag b">B</span><b class="grow">Start of {b.track.title}</b><span class="tabular">{precise(b.start)}</span></div>
       {@render nudges((d) => setBStart(b.start + d), beatB)}
       <div class="row wrap">
+        <button class="chip" class:on={bNow != null} onclick={startBHere} disabled={bNow == null}>Start B here</button>
         <button class="chip" onclick={() => setBStart(0)}>From the top</button>
         <button class="chip" onclick={() => audition(b, b.start, Math.min(b.end, b.start + fade + lead))}><Icon name="play" size={16} />Hear B's intro</button>
       </div>
+      <p class="muted small">"Start B here" works while B is playing: B will start from the spot you hear.</p>
     </section>
 
     <section class="card">
