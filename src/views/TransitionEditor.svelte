@@ -101,15 +101,16 @@
     if (phase === 'start') orig = { aEnd: a.end, bStart: b.start, fade };
     else if (target === 'a') setAEnd(orig.aEnd + d);
     else if (target === 'b') setBStart(orig.bStart + d);
-    else setFade(orig.fade - d);
-  }
-
-  /** Mix length from the fade handle. Whole beats of A keep the two songs' beats lined up. */
-  function setFade(len: number) {
-    if (!b) return;
-    if (beatA) len = orig.fade + Math.round((len - orig.fade) / beatA) * beatA;
-    b.fadeIn = Math.max(0, len);
-    save();
+    else if (target === 'fadeStart') {
+      // A's end stays put; B comes in earlier or later.
+      b.fadeIn = Math.max(0, orig.fade - d);
+      save();
+    } else {
+      // Where the mix starts stays put; A ends earlier or later.
+      setAEnd(orig.aEnd + Math.max(-orig.fade, d));
+      b.fadeIn = Math.max(0, orig.fade + (a.end - orig.aEnd));
+      save();
+    }
   }
 
   /** While song B plays: make B start from what you're hearing now. */
@@ -180,7 +181,7 @@
     </div>
 
     <MixView a={ana} b={anb} aEnd={a.end} bStart={b.start} {fade} curveIn={b.curve} curveOut={b.curve} playhead={mixTime} {lead} height={220} ondrag={onDrag} />
-    <p class="muted hint">Drag either song sideways to line up the beat ticks. Drag the purple handle to change when B comes in. Edits are heard on the next play.</p>
+    <p class="muted hint">Drag either song sideways to line up the beat ticks. Drag the purple handles to set where A starts fading out and where B reaches full volume. Edits are heard on the next play.</p>
 
     <section class="card listen">
       <div class="row wrap">

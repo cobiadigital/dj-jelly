@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type DragTarget = 'a' | 'b' | 'fade';
+  export type DragTarget = 'a' | 'b' | 'fadeStart' | 'fadeEnd';
 </script>
 
 <script lang="ts">
@@ -11,10 +11,10 @@
    * One transition: the outgoing song (A) on top, the incoming one (B) below, lined up in
    * set time so their beat ticks can be matched by eye.
    *  - drag a lane sideways: change which part of that song plays during the mix
-   *  - drag the handle at the start of the fade: change when B comes in
+   *  - drag the handle where A starts fading out: change when B comes in
+   *  - drag the handle where B reaches full volume: change where A ends
    *  - zoom with the buttons; when zoomed, drag the strip along the top to scroll
-   * Positions are measured from the end of the fade (A's out point), which doesn't move
-   * while the fade handle is dragged.
+   * Positions are measured from the end of the fade (A's out point).
    */
   let {
     a,
@@ -45,7 +45,7 @@
     height?: number;
     /**
      * Lanes: delta is how far the song's material should move in time (content follows the finger).
-     * Fade handle: delta is how far the handle moved, in seconds (right is positive).
+     * Fade handles: delta is how far the handle moved, in seconds (right is positive).
      */
     ondrag: (target: DragTarget, phase: 'start' | 'move', deltaSec: number) => void;
   } = $props();
@@ -57,13 +57,15 @@
   let zoom = $state(1);
   /** centre of the view when zoomed, in seconds from the end of the fade */
   let center = $state<number | null>(null);
-  /** view held still while the fade handle is dragged, so the handle follows the finger */
+  /** view held still while a fade handle is dragged, so the handle follows the finger */
   let frozen = $state<[number, number] | null>(null);
+  let aEndAtDown = 0;
 
   const pad = $derived(Math.max(4, fade * 0.35));
   const full = $derived<[number, number]>([-fade - Math.max(pad, lead + 0.5), pad]);
   const view = $derived.by<[number, number]>(() => {
-    if (frozen) return frozen;
+    // Frozen in song time: shift by however far A's end has moved since the drag began.
+    if (frozen) return [frozen[0] - (aEnd - aEndAtDown), frozen[1] - (aEnd - aEndAtDown)];
     if (zoom === 1) return full;
     const span = (full[1] - full[0]) / zoom;
     const c = Math.max(full[0] + span / 2, Math.min(full[1] - span / 2, center ?? -fade));
@@ -136,17 +138,16 @@
     g.font = '11px system-ui';
     g.fillText('A', 6, top + 13);
     g.fillText('B', 6, top + lane + 14);
-    // Fade start handle: a bar through both lanes with a grip in the ruler.
-    g.fillStyle = '#aa5cc3';
-    g.fillRect(Math.round(xs) - 1, top, 3, H - top);
-    g.beginPath();
-    g.roundRect(xs - 11, 1, 22, top - 2, 5);
-    g.fill();
-    g.fillStyle = '#f3e5f5';
-    for (const d of [-4, 0, 4]) g.fillRect(Math.round(xs + d), 6, 1, top - 12);
-    // Fade end (A's out point): a thin line.
-    g.fillStyle = 'rgb(255 255 255 / 0.35)';
-    g.fillRect(Math.round(xe), top, 1, H - top);
+    // Handles: where A starts fading out, and where B reaches full volume.
+    for (const x of [xs, xe]) {
+      g.fillStyle = '#aa5cc3';
+      g.fillRect(Math.round(x) - 1, top, 3, H - top);
+      g.beginPath();
+      g.roundRect(x - 11, 1, 22, top - 2, 5);
+      g.fill();
+      g.fillStyle = '#f3e5f5';
+      for (const d of [-4, 0, 4]) g.fillRect(Math.round(x + d), 6, 1, top - 12);
+    }
     if (playhead != null) {
       const x = ex(playhead - fade);
       if (x >= 0 && x <= w) {
@@ -161,31 +162,48 @@
     return 60;
   }
 
-  let mode: DragTarget | 'pan' | null = null;
+  let mode: DragTarget | 'pan' | 'handle?' | null = null;
   let downX = 0;
   let downCenter = 0;
+
+  function grab(target: DragTarget) {
+    mode = target;
+    ondrag(target, 'start', 0);
+  }
 
   function down(e: PointerEvent) {
     const x = e.offsetX;
     downX = x;
-    if (Math.abs(x - ex(-fade)) < 22) {
-      mode = 'fade';
+    const ds = Math.abs(x - ex(-fade));
+    const de = Math.abs(x - ex(0));
+    if (Math.min(ds, de) < 22) {
       frozen = [...view];
-    } else if (e.offsetY < RULER) {
+      aEndAtDown = aEnd;
+      canvas.setPointerCapture(e.pointerId);
+      // Handles on top of each other (a cut): the first move decides which one.
+      if (Math.abs(ds - de) < 8) mode = 'handle?';
+      else grab(ds < de ? 'fadeStart' : 'fadeEnd');
+      return;
+    }
+    if (e.offsetY < RULER) {
       if (zoom === 1) return;
       mode = 'pan';
       downCenter = (view[0] + view[1]) / 2;
-    } else mode = e.offsetY < RULER + (height - RULER) / 2 ? 'a' : 'b';
+    } else grab(e.offsetY < RULER + (height - RULER) / 2 ? 'a' : 'b');
     canvas.setPointerCapture(e.pointerId);
-    if (mode !== 'pan') ondrag(mode, 'start', 0);
   }
 
   function move(e: PointerEvent) {
     if (!mode) return;
     const dx = e.offsetX - downX;
-    if (mode === 'pan') center = downCenter - dx * secPerPx;
-    else if (mode === 'fade') ondrag('fade', 'move', dx * secPerPx);
-    else ondrag(mode, 'move', -dx * secPerPx);
+    if (mode === 'handle?') {
+      if (Math.abs(dx) < 3) return;
+      grab(dx < 0 ? 'fadeStart' : 'fadeEnd');
+    }
+    const sec = dx * secPerPx;
+    if (mode === 'pan') center = downCenter - sec;
+    else if (mode === 'fadeStart' || mode === 'fadeEnd') ondrag(mode, 'move', sec);
+    else ondrag(mode as 'a' | 'b', 'move', -sec);
   }
 
   function up() {
