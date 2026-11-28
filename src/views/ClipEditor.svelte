@@ -6,10 +6,8 @@
   import { whereIs } from '../lib/sources';
   import { precise } from '../lib/format';
   import { href } from '../lib/router.svelte';
-  import type { FadeCurve } from '../lib/types';
   import Icon from '../components/Icon.svelte';
   import Waveform from '../components/Waveform.svelte';
-  import MixView from '../components/MixView.svelte';
 
   let { setId, clipId }: { setId: string; clipId: string } = $props();
 
@@ -47,7 +45,6 @@
   });
 
   const playhead = $derived(transport.voices.find((v) => v.clipId === clipId)?.time ?? null);
-  const mixPlayhead = $derived(placed && transport.setId === setId && transport.playing ? transport.position - placed.at : null);
 
   function save() {
     if (set) touch(set);
@@ -75,39 +72,6 @@
 
   // ---------- mix ----------
 
-  function setFadeBeats(n: number) {
-    if (!clip || !mixBpm) return;
-    clip.fadeIn = (n * 60) / mixBpm;
-    save();
-  }
-
-  /** Puts the start of the mix on a beat in both songs. */
-  function alignBeats() {
-    if (!clip || !prev || !placed || !pa || !a) return;
-    const tA = prev.end - placed.fadeIn;
-    prev.end = Math.min(pa.duration, prev.end + (nearestBeat(pa, tA) - tA));
-    clip.start = Math.min(clip.end - 1, nearestBeat(a, clip.start));
-    save();
-  }
-
-  let orig = { aEnd: 0, bStart: 0 };
-  function onMixDrag(lane: 'a' | 'b', phase: 'start' | 'move', d: number) {
-    if (!clip || !prev) return;
-    if (phase === 'start') {
-      orig = { aEnd: prev.end, bStart: clip.start };
-      return;
-    }
-    if (lane === 'a') prev.end = Math.max(prev.start + 1, Math.min(pa?.duration ?? prev.track.duration ?? Infinity, orig.aEnd + d));
-    else clip.start = Math.max(0, Math.min(clip.end - 1, orig.bStart + d));
-    save();
-  }
-
-  function shiftOutgoing(d: number) {
-    if (!prev) return;
-    prev.end = Math.max(prev.start + 1, Math.min(pa?.duration ?? Infinity, prev.end + d));
-    save();
-  }
-
   function previewMix() {
     if (set && placed) play(set.id, set, Math.max(0, placed.at - 6), placed.at + placed.fadeIn + 4);
   }
@@ -126,10 +90,6 @@
     void saveAnalysis({ ...a, beat, manual: true });
   }
 
-  const curves: { value: FadeCurve; label: string }[] = [
-    { value: 'equal', label: 'Smooth' },
-    { value: 'linear', label: 'Linear' },
-  ];
 </script>
 
 {#if !set || !clip || !placed}
@@ -208,38 +168,10 @@
     {#if prev}
       <section class="card">
         <h2 class="section-title first">Mix in from “{prev.track.title}”</h2>
-        <MixView a={pa} b={a} aEnd={prev.end} bStart={clip.start} fade={placed.fadeIn} curveIn={clip.curve} curveOut={clip.curve} playhead={mixPlayhead} ondrag={onMixDrag} />
-        <p class="muted hint">Top: the song ending. Bottom: this song. Drag either one sideways until the beat lines match.</p>
-
-        <div class="field-row">
-          <span class="muted">Length</span>
-          <span class="tabular">{placed.fadeIn.toFixed(1)}s{mixBpm ? ` · ${Math.round((placed.fadeIn * mixBpm) / 60)} beats` : ''}</span>
-          {#if placed.fadeIn + 0.05 < clip.fadeIn}<span class="muted small">(limited by clip length)</span>{/if}
-        </div>
-        <input type="range" min="0" max="64" step="0.1" bind:value={clip.fadeIn} oninput={save} aria-label="Mix length in seconds" />
-        {#if mixBpm}
-          <div class="row wrap">
-            {#each [0, 4, 8, 16, 32, 64] as n (n)}
-              <button class="chip" onclick={() => setFadeBeats(n)}>{n ? `${n} beats` : 'Cut'}</button>
-            {/each}
-          </div>
-        {/if}
-
-        <div class="field-row"><span class="muted">Shift ending song</span></div>
-        <div class="row wrap">{@render nudges(shiftOutgoing)}</div>
-        <div class="field-row"><span class="muted">Shift this song</span></div>
-        <div class="row wrap">{@render nudges(nudgeIn)}</div>
-
-        <div class="field-row"><span class="muted">Curve</span></div>
-        <div class="row">
-          {#each curves as c (c.value)}
-            <button class="chip" class:on={clip.curve === c.value} onclick={() => ((clip.curve = c.value), save())}>{c.label}</button>
-          {/each}
-        </div>
-
-        <div class="row wrap actions">
-          <button class="btn primary" onclick={previewMix}><Icon name="play" />Preview mix</button>
-          <button class="btn" onclick={alignBeats} disabled={!a || !pa}>Align beats</button>
+        <p class="muted mixsum tabular">{placed.fadeIn ? `${placed.fadeIn.toFixed(1)}s` : 'Cut'}{mixBpm && placed.fadeIn ? ` · ${Math.round((placed.fadeIn * mixBpm) / 60)} beats` : ''} · {clip.curve === 'equal' ? 'smooth' : 'linear'}</p>
+        <div class="row wrap">
+          <a class="btn primary" href={href('set', setId, 'mix', clip.id)}><Icon name="edit" />Edit transition</a>
+          <button class="btn" onclick={previewMix}><Icon name="play" />Preview</button>
         </div>
       </section>
     {:else}
@@ -250,7 +182,12 @@
       </section>
     {/if}
 
-    {#if !next}
+    {#if next}
+      <section class="card">
+        <h2 class="section-title first">Mix out to “{next.track.title}”</h2>
+        <a class="btn" href={href('set', setId, 'mix', next.id)}><Icon name="edit" />Edit transition</a>
+      </section>
+    {:else}
       <section class="card">
         <h2 class="section-title first">End of the set</h2>
         <div class="field-row"><span class="muted">Fade out</span><span class="tabular">{set.fadeOut.toFixed(1)}s</span></div>
@@ -338,8 +275,8 @@
   .small {
     font-size: 0.8rem;
   }
-  .actions {
-    margin-top: 16px;
+  .mixsum {
+    margin: 0 0 12px;
   }
   .bpm {
     width: 110px;

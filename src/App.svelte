@@ -8,6 +8,7 @@
   import Sets from './views/Sets.svelte';
   import SetEditor from './views/SetEditor.svelte';
   import ClipEditor from './views/ClipEditor.svelte';
+  import TransitionEditor from './views/TransitionEditor.svelte';
   import Library from './views/Library.svelte';
   import Settings from './views/Settings.svelte';
 
@@ -28,6 +29,8 @@
   <div class="center"><div class="spinner"></div></div>
 {:else if route.name === 'set' && route.parts[1] === 'clip'}
   {#key route.parts[2]}<ClipEditor setId={route.parts[0]} clipId={route.parts[2]} />{/key}
+{:else if route.name === 'set' && route.parts[1] === 'mix'}
+  {#key route.parts[2]}<TransitionEditor setId={route.parts[0]} clipId={route.parts[2]} />{/key}
 {:else if route.name === 'set'}
   <SetEditor id={route.parts[0]} />
 {:else if route.name === 'library'}

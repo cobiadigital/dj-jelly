@@ -18,6 +18,8 @@
     curveIn,
     curveOut,
     playhead = null,
+    lead = 0,
+    height = 176,
     ondrag,
   }: {
     a?: Analysis;
@@ -31,14 +33,17 @@
     curveOut: FadeCurve;
     /** seconds since the mix started, if playing */
     playhead?: number | null;
+    /** seconds of song A to show before the mix starts */
+    lead?: number;
+    height?: number;
     ondrag: (lane: 'a' | 'b', phase: 'start' | 'move', deltaSec: number) => void;
   } = $props();
 
-  const H = 176;
+  const H = $derived(height);
   let canvas: HTMLCanvasElement;
   let w = $state(0);
   const pad = $derived(Math.max(4, fade * 0.35));
-  const m0 = $derived(-pad);
+  const m0 = $derived(-Math.max(pad, lead + 0.5));
   const m1 = $derived(fade + pad);
   const mx = (m: number) => ((m - m0) / (m1 - m0)) * w;
 
