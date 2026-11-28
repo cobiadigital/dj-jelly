@@ -95,22 +95,28 @@
     if (aNow != null) setAEnd(aNow + fade);
   }
 
-  let orig = { aEnd: 0, bStart: 0, fade: 0 };
+  let orig = { aEnd: 0, bStart: 0, aOut: 0, bIn: 0 };
   function onDrag(target: DragTarget, phase: 'start' | 'move', d: number) {
-    if (!a || !b) return;
-    if (phase === 'start') orig = { aEnd: a.end, bStart: b.start, fade };
+    if (!a || !b || !pa || !pb) return;
+    if (phase === 'start') orig = { aEnd: a.end, bStart: b.start, aOut: pa.gainOut, bIn: pb.gainIn };
     else if (target === 'a') setAEnd(orig.aEnd + d);
     else if (target === 'b') setBStart(orig.bStart + d);
-    else if (target === 'fadeStart') {
-      // A's end stays put; B comes in earlier or later.
-      b.fadeIn = Math.max(0, orig.fade - d);
+    // The fade handles only change volume: the songs stay where they are.
+    else if (target === 'aFade') {
+      a.outLen = Math.max(0, Math.min(pa.len - pa.gainIn, orig.aOut - d));
       save();
     } else {
-      // Where the mix starts stays put; A ends earlier or later.
-      setAEnd(orig.aEnd + Math.max(-orig.fade, d));
-      b.fadeIn = Math.max(0, orig.fade + (a.end - orig.aEnd));
+      b.inLen = Math.max(0, Math.min(pb.len - pb.gainOut, orig.bIn + d));
       save();
     }
+  }
+
+  /** Both fades span the whole overlap again. */
+  function matchMix() {
+    if (!a || !b) return;
+    delete a.outLen;
+    delete b.inLen;
+    save();
   }
 
   /** While song B plays: make B start from what you're hearing now. */
@@ -180,8 +186,8 @@
       {/if}
     </div>
 
-    <MixView a={ana} b={anb} aEnd={a.end} bStart={b.start} {fade} curveIn={b.curve} curveOut={b.curve} playhead={mixTime} {lead} height={220} ondrag={onDrag} />
-    <p class="muted hint">Drag either song sideways to line up the beat ticks. Drag the purple handles to set where A starts fading out and where B reaches full volume. Edits are heard on the next play.</p>
+    <MixView a={ana} b={anb} aEnd={a.end} bStart={b.start} {fade} aOut={pa.gainOut} bIn={pb.gainIn} curveIn={b.curve} curveOut={b.curve} playhead={mixTime} {lead} height={250} ondrag={onDrag} />
+    <p class="muted hint">Drag either song sideways to line up the beat ticks. Purple handles shape the volume only: A's (top) sets where A starts fading out, B's (bottom) where B reaches full volume. Edits are heard on the next play.</p>
 
     <section class="card listen">
       <div class="row wrap">
@@ -232,6 +238,10 @@
           {/each}
         </div>
       {/if}
+      <div class="row wrap fades">
+        <span class="muted small tabular">A fades out over {pa.gainOut.toFixed(1)}s · B fades in over {pb.gainIn.toFixed(1)}s</span>
+        {#if a.outLen != null || b.inLen != null}<button class="chip" onclick={matchMix}>Match mix</button>{/if}
+      </div>
       <div class="row wrap curve">
         <span class="muted small">Curve</span>
         {#each curves as c (c.value)}

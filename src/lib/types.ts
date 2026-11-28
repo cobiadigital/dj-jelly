@@ -27,6 +27,13 @@ export interface Clip {
   /** seconds this clip overlaps the previous one (for the first clip: fade in from silence) */
   fadeIn: number;
   curve: FadeCurve;
+  /**
+   * Length of this clip's own fade in, when set by hand. Unset: the fade spans the whole
+   * overlap with the previous clip. Never moves the clip.
+   */
+  inLen?: number;
+  /** Length of this clip's fade out into the next clip, when set by hand (see inLen). */
+  outLen?: number;
   /** volume trim in dB */
   gainDb: number;
 }

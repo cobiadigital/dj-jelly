@@ -119,8 +119,8 @@
         duration={dur}
         start={clip.start}
         end={clip.end}
-        fadeIn={placed.fadeIn}
-        fadeOut={placed.fadeOut}
+        fadeIn={placed.gainIn}
+        fadeOut={placed.gainOut}
         curve={clip.curve}
         {playhead}
         {snap}

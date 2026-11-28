@@ -40,8 +40,8 @@
       class:sel={p.index === selected}
       style="left: {pct(p.at)}%; width: {pct(p.len)}%; top: {p.deck ? 50 : 0}%; --h: {hue(p.index)}"
     >
-      {#if p.fadeIn > 0}<span class="fade in" style="width: {(p.fadeIn / p.len) * 100}%"></span>{/if}
-      {#if p.fadeOut > 0}<span class="fade out" style="width: {(p.fadeOut / p.len) * 100}%"></span>{/if}
+      {#if p.gainIn > 0}<span class="fade in" style="width: {(p.gainIn / p.len) * 100}%"></span>{/if}
+      {#if p.gainOut > 0}<span class="fade out" style="width: {(p.gainOut / p.len) * 100}%"></span>{/if}
       <span class="label">{p.index + 1}</span>
     </div>
   {/each}

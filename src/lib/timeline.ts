@@ -1,16 +1,23 @@
 import type { Clip, DjSet, FadeCurve } from './types';
 
-/** Where each clip sits in the set. Overlaps are clamped so fades never cross each other. */
+/**
+ * Where each clip sits in the set (from the overlaps) and how its volume fades (from the
+ * overlaps, or the clip's own fade lengths). Overlaps are clamped so fades never cross.
+ */
 export interface Placed {
   clip: Clip;
   index: number;
   /** set time the clip starts */
   at: number;
   len: number;
-  /** fade in (overlap with the previous clip, or from silence for the first) */
+  /** overlap with the previous clip (or fade from silence for the first) */
   fadeIn: number;
-  /** fade out (overlap with the next clip, or the set's final fade) */
+  /** overlap with the next clip (or the set's final fade) */
   fadeOut: number;
+  /** length of the volume fade in, seconds from the clip's start */
+  gainIn: number;
+  /** length of the volume fade out, seconds before the clip's end */
+  gainOut: number;
   /** alternate decks so overlapping clips sit on different lanes */
   deck: 0 | 1;
 }
@@ -33,8 +40,11 @@ export function layout(set: Pick<DjSet, 'clips' | 'fadeOut'>): { items: Placed[]
   let at = 0;
   for (let i = 0; i < clips.length; i++) {
     if (i) at += len[i - 1] - fin[i];
-    const fadeOut = i + 1 < clips.length ? fin[i + 1] : Math.max(0, Math.min(set.fadeOut, len[i] - fin[i]));
-    items.push({ clip: clips[i], index: i, at, len: len[i], fadeIn: fin[i], fadeOut, deck: (i % 2) as 0 | 1 });
+    const last = i + 1 === clips.length;
+    const fadeOut = last ? Math.max(0, Math.min(set.fadeOut, len[i] - fin[i])) : fin[i + 1];
+    const gainIn = Math.max(0, Math.min(len[i], i ? (clips[i].inLen ?? fin[i]) : fin[i]));
+    const gainOut = Math.max(0, Math.min(len[i] - gainIn, last ? fadeOut : (clips[i].outLen ?? fadeOut)));
+    items.push({ clip: clips[i], index: i, at, len: len[i], fadeIn: fin[i], fadeOut, gainIn, gainOut, deck: (i % 2) as 0 | 1 });
   }
   const last = items.at(-1);
   return { items, total: last ? last.at + last.len : 0 };
@@ -49,8 +59,8 @@ export function shape(curve: FadeCurve, x: number) {
 /** Gain of a placed clip at time u seconds into the clip. */
 export function gainAt(p: Placed, u: number, nextCurve: FadeCurve = p.clip.curve) {
   let g = 1;
-  if (p.fadeIn > 0 && u < p.fadeIn) g *= shape(p.clip.curve, u / p.fadeIn);
-  const outStart = p.len - p.fadeOut;
-  if (p.fadeOut > 0 && u > outStart) g *= shape(nextCurve, 1 - (u - outStart) / p.fadeOut);
+  if (p.gainIn > 0 && u < p.gainIn) g *= shape(p.clip.curve, u / p.gainIn);
+  const outStart = p.len - p.gainOut;
+  if (p.gainOut > 0 && u > outStart) g *= shape(nextCurve, 1 - (u - outStart) / p.gainOut);
   return g;
 }

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type DragTarget = 'a' | 'b' | 'fadeStart' | 'fadeEnd';
+  export type DragTarget = 'a' | 'b' | 'aFade' | 'bFade';
 </script>
 
 <script lang="ts">
@@ -11,10 +11,11 @@
    * One transition: the outgoing song (A) on top, the incoming one (B) below, lined up in
    * set time so their beat ticks can be matched by eye.
    *  - drag a lane sideways: change which part of that song plays during the mix
-   *  - drag the handle where A starts fading out: change when B comes in
-   *  - drag the handle where B reaches full volume: change where A ends
-   *  - zoom with the buttons; when zoomed, drag the strip along the top to scroll
-   * Positions are measured from the end of the fade (A's out point).
+   *  - drag A's handle (grip on the top strip): where A starts fading out
+   *  - drag B's handle (grip on the bottom strip): where B reaches full volume
+   *    The handles only shape the volume; they never move the songs.
+   *  - zoom with the buttons; when zoomed, drag the top strip to scroll
+   * Positions are measured from the end of the overlap (A's out point).
    */
   let {
     a,
@@ -22,6 +23,8 @@
     aEnd,
     bStart,
     fade,
+    aOut,
+    bIn,
     curveIn,
     curveOut,
     playhead = null,
@@ -35,7 +38,12 @@
     aEnd: number;
     /** incoming clip's in point */
     bStart: number;
+    /** overlap: B starts this long before A ends */
     fade: number;
+    /** length of A's fade out (ends at A's out point) */
+    aOut: number;
+    /** length of B's fade in (starts at B's in point) */
+    bIn: number;
     curveIn: FadeCurve;
     curveOut: FadeCurve;
     /** seconds since the mix started, if playing */
@@ -46,11 +54,13 @@
     /**
      * Lanes: delta is how far the song's material should move in time (content follows the finger).
      * Fade handles: delta is how far the handle moved, in seconds (right is positive).
+     * Nothing snaps.
      */
     ondrag: (target: DragTarget, phase: 'start' | 'move', deltaSec: number) => void;
   } = $props();
 
   const RULER = 22;
+  const FOOT = 22;
   const ZOOMS = [1, 2, 4, 8];
   let canvas: HTMLCanvasElement;
   let w = $state(0);
@@ -59,13 +69,11 @@
   let center = $state<number | null>(null);
   /** view held still while a fade handle is dragged, so the handle follows the finger */
   let frozen = $state<[number, number] | null>(null);
-  let aEndAtDown = 0;
 
   const pad = $derived(Math.max(4, fade * 0.35));
   const full = $derived<[number, number]>([-fade - Math.max(pad, lead + 0.5), pad]);
   const view = $derived.by<[number, number]>(() => {
-    // Frozen in song time: shift by however far A's end has moved since the drag began.
-    if (frozen) return [frozen[0] - (aEnd - aEndAtDown), frozen[1] - (aEnd - aEndAtDown)];
+    if (frozen) return frozen;
     if (zoom === 1) return full;
     const span = (full[1] - full[0]) / zoom;
     const c = Math.max(full[0] + span / 2, Math.min(full[1] - span / 2, center ?? -fade));
@@ -86,13 +94,14 @@
     const H = height;
     const g = prep(canvas, w, H);
     const top = RULER;
-    const lane = (H - top) / 2;
+    const lane = (H - top - FOOT) / 2;
     const [e0, e1] = view;
     g.fillStyle = '#1a2027';
     g.fillRect(0, 0, w, H);
     // Ruler / scroll strip.
     g.fillStyle = '#232b34';
     g.fillRect(0, 0, w, top);
+    g.fillRect(0, H - FOOT, w, FOOT);
     g.fillStyle = '#9aa4ae';
     g.font = '10px system-ui';
     const step = niceStep((e1 - e0) / 6);
@@ -105,7 +114,7 @@
     const xs = ex(-fade);
     const xe = ex(0);
     g.fillStyle = 'rgb(170 92 195 / 0.14)';
-    g.fillRect(xs, top, xe - xs, H - top);
+    g.fillRect(xs, top, xe - xs, H - top - FOOT);
     // Song time at e (seconds from the end of the fade): A = aEnd + e, B = bStart + fade + e.
     const bOff = bStart + fade;
     if (a) {
@@ -118,36 +127,39 @@
     }
     g.fillStyle = '#333d48';
     g.fillRect(0, top + lane - 0.5, w, 1);
-    // Gain curves.
-    const env = (y0: number, fn: (x: number) => number) => {
+    // Volume: A fades out over aOut before its end, B fades in over bIn from its start.
+    const env = (y0: number, gain: (e: number) => number) => {
       g.strokeStyle = 'rgb(255 255 255 / 0.6)';
       g.lineWidth = 2;
       g.beginPath();
       const y = (v: number) => y0 + lane - 4 - v * (lane - 10);
-      g.moveTo(0, y(fn(0)));
-      g.lineTo(xs, y(fn(0)));
-      for (let i = 0; i <= 32; i++) g.lineTo(ex(-fade + (fade * i) / 32), y(fn(i / 32)));
-      g.lineTo(w, y(fn(1)));
+      for (let x = 0; x <= w; x += 2) {
+        const v = y(gain(e0 + (x / w) * (e1 - e0)));
+        if (x) g.lineTo(x, v);
+        else g.moveTo(x, v);
+      }
       g.stroke();
     };
-    if (fade > 0) {
-      env(top, (x) => shape(curveOut, 1 - x));
-      env(top + lane, (x) => shape(curveIn, x));
-    }
+    env(top, (e) => (e >= 0 ? 0 : aOut > 0 && e > -aOut ? shape(curveOut, -e / aOut) : 1));
+    env(top + lane, (e) => (e < -fade ? 0 : bIn > 0 && e < -fade + bIn ? shape(curveIn, (e + fade) / bIn) : 1));
     g.fillStyle = '#9aa4ae';
     g.font = '11px system-ui';
     g.fillText('A', 6, top + 13);
     g.fillText('B', 6, top + lane + 14);
-    // Handles: where A starts fading out, and where B reaches full volume.
-    for (const x of [xs, xe]) {
+    // Handles: A's in its lane with a grip on the top strip, B's in its lane with a grip on the bottom strip.
+    const xa = ex(-aOut);
+    const xb = ex(-fade + bIn);
+    const handle = (x: number, y0: number, y1: number, gy: number) => {
       g.fillStyle = '#aa5cc3';
-      g.fillRect(Math.round(x) - 1, top, 3, H - top);
+      g.fillRect(Math.round(x) - 1, y0, 3, y1 - y0);
       g.beginPath();
-      g.roundRect(x - 11, 1, 22, top - 2, 5);
+      g.roundRect(x - 11, gy + 1, 22, RULER - 2, 5);
       g.fill();
       g.fillStyle = '#f3e5f5';
-      for (const d of [-4, 0, 4]) g.fillRect(Math.round(x + d), 6, 1, top - 12);
-    }
+      for (const d of [-4, 0, 4]) g.fillRect(Math.round(x + d), gy + 6, 1, RULER - 12);
+    };
+    handle(xa, top, top + lane, 0);
+    handle(xb, top + lane, H - FOOT, H - FOOT);
     if (playhead != null) {
       const x = ex(playhead - fade);
       if (x >= 0 && x <= w) {
@@ -162,7 +174,7 @@
     return 60;
   }
 
-  let mode: DragTarget | 'pan' | 'handle?' | null = null;
+  let mode: DragTarget | 'pan' | null = null;
   let downX = 0;
   let downCenter = 0;
 
@@ -173,37 +185,31 @@
 
   function down(e: PointerEvent) {
     const x = e.offsetX;
+    const y = e.offsetY;
     downX = x;
-    const ds = Math.abs(x - ex(-fade));
-    const de = Math.abs(x - ex(0));
-    if (Math.min(ds, de) < 22) {
+    const inA = y < RULER + (height - RULER - FOOT) / 2;
+    const handleX = inA ? ex(-aOut) : ex(-fade + bIn);
+    if (Math.abs(x - handleX) < 22) {
       frozen = [...view];
-      aEndAtDown = aEnd;
       canvas.setPointerCapture(e.pointerId);
-      // Handles on top of each other (a cut): the first move decides which one.
-      if (Math.abs(ds - de) < 8) mode = 'handle?';
-      else grab(ds < de ? 'fadeStart' : 'fadeEnd');
+      grab(inA ? 'aFade' : 'bFade');
       return;
     }
-    if (e.offsetY < RULER) {
+    if (y < RULER) {
       if (zoom === 1) return;
       mode = 'pan';
       downCenter = (view[0] + view[1]) / 2;
-    } else grab(e.offsetY < RULER + (height - RULER) / 2 ? 'a' : 'b');
+    } else if (y > height - FOOT) return;
+    else grab(inA ? 'a' : 'b');
     canvas.setPointerCapture(e.pointerId);
   }
 
   function move(e: PointerEvent) {
     if (!mode) return;
-    const dx = e.offsetX - downX;
-    if (mode === 'handle?') {
-      if (Math.abs(dx) < 3) return;
-      grab(dx < 0 ? 'fadeStart' : 'fadeEnd');
-    }
-    const sec = dx * secPerPx;
+    const sec = (e.offsetX - downX) * secPerPx;
     if (mode === 'pan') center = downCenter - sec;
-    else if (mode === 'fadeStart' || mode === 'fadeEnd') ondrag(mode, 'move', sec);
-    else ondrag(mode as 'a' | 'b', 'move', -sec);
+    else if (mode === 'aFade' || mode === 'bFade') ondrag(mode, 'move', sec);
+    else ondrag(mode, 'move', -sec);
   }
 
   function up() {
