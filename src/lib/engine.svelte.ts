@@ -26,6 +26,8 @@ export const transport = $state({
   index: -1,
   voices: [] as Voice[],
   error: '',
+  /** true when the last playback stopped by reaching its end point (not by the user) */
+  ended: false,
 });
 
 const LOOKAHEAD = 20; // schedule clips starting this soon
@@ -67,7 +69,7 @@ export function play(setId: string, set: Pick<DjSet, 'clips' | 'fadeOut'>, from 
   ({ items, total } = layout(current.set));
   until = Math.min(end, total);
   from = Math.max(0, Math.min(from, total - 0.05));
-  Object.assign(transport, { setId, playing: true, paused: false, loading: true, position: from, total, error: '', voices: [] });
+  Object.assign(transport, { setId, playing: true, paused: false, loading: true, position: from, total, error: '', voices: [], ended: false });
   updateMediaSession(-1);
 
   // Wait for whatever is audible at the start point, then line the clock up.
@@ -110,7 +112,7 @@ export function stop() {
   run++;
   stopAll();
   current = null;
-  Object.assign(transport, { setId: '', playing: false, paused: false, loading: false, position: 0, index: -1, voices: [] });
+  Object.assign(transport, { setId: '', playing: false, paused: false, loading: false, position: 0, index: -1, voices: [], ended: false });
   updateMediaSession(-1);
 }
 
@@ -209,7 +211,10 @@ function tick() {
     transport.index = idx;
     updateMediaSession(idx);
   }
-  if (now >= until + 0.05) stop();
+  if (now >= until + 0.05) {
+    stop();
+    transport.ended = true;
+  }
 }
 
 function schedule(p: Placed, buf: AudioBuffer) {

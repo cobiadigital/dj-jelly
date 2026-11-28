@@ -80,8 +80,11 @@
         {@const where = whereIs(c.track)}
         {#if p.index > 0}
           <li class="mix row">
-            <Icon name="mix" size={18} />
-            <span class="tabular">{p.fadeIn ? `${p.fadeIn.toFixed(1)}s mix` : 'Cut'}{beats(p.index) ? ` · ${beats(p.index)} beats` : ''}</span>
+            <a class="row mixlink" href={href('set', set.id, 'mix', c.id)}>
+              <Icon name="mix" size={18} />
+              <span class="tabular">{p.fadeIn ? `${p.fadeIn.toFixed(1)}s mix` : 'Cut'}{beats(p.index) ? ` · ${beats(p.index)} beats` : ''}</span>
+              <Icon name="edit" size={16} />
+            </a>
             <span class="spacer"></span>
             <button class="chip" onclick={() => previewMix(p.index)}><Icon name="play" size={16} />Preview</button>
           </li>
@@ -201,5 +204,9 @@
   }
   .add {
     width: 100%;
+  }
+  .mixlink {
+    min-height: 44px;
+    gap: 8px;
   }
 </style>
